@@ -19,6 +19,7 @@ torchvision>=0.15
 #     (torch.utils.tensorboard.SummaryWriter) and is NOT declared in torchreid's own
 #     setup.py deps, so `pip install` fails at the egg_info step with
 #     "ModuleNotFoundError: No module named 'tensorboard'" unless installed first.
+
 cython<3               # pinned: required by torchreid 1.4.0's Cython build (see above)
 tensorboard             # build-time dep of torchreid/engine/engine.py, not declared upstream
 gdown>=5.0             # used by extract_embeddings.py to fetch the Market1501-pretrained
