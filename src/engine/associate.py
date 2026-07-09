@@ -70,7 +70,7 @@ def delta_t(new_start, last_start, last_end):
     return new_start - last_end  # sequential handoff (may be small/negative near the boundary)
 
 
-def associate(tracklets, topology, tau, min_half_width, max_gap, use_prior):
+def associate(tracklets, topology, tau, min_half_width, max_gap, use_prior, verbose=True):
     gallery = {}  # global_id -> {"emb", "n", "last_cam", "last_start", "last_time", "last_zone"}
     next_id = 0
     predictions = []
@@ -114,9 +114,10 @@ def associate(tracklets, topology, tau, min_half_width, max_gap, use_prior):
                                      "last_start": tr["t_start"], "last_time": tr["t_end"],
                                      "last_zone": tr["exit_zone"]}
 
-        print(f"  cam={cam} track={tr['local_track_id']:>2} t=[{tr['t_start']:6.1f},{tr['t_end']:6.1f}]  "
-              f"n_candidates={len(candidate_ids):2d}  best_score={best_score:+.3f}  "
-              f"-> global_id={assigned_id}{'  (new)' if is_new else ''}")
+        if verbose:
+            print(f"  cam={cam} track={tr['local_track_id']:>2} t=[{tr['t_start']:6.1f},{tr['t_end']:6.1f}]  "
+                  f"n_candidates={len(candidate_ids):2d}  best_score={best_score:+.3f}  "
+                  f"-> global_id={assigned_id}{'  (new)' if is_new else ''}")
 
         predictions.append({
             "camera_id": cam,
