@@ -26,7 +26,7 @@
       "t_end": 118.0,
       "predicted_global_id": 0,
       "n_candidates": 1,
-      "best_score": 0.9662,
+      "best_score": 0.9598,
       "minted_new": false
     },
     {
@@ -36,7 +36,7 @@
       "t_end": 21.0,
       "predicted_global_id": 0,
       "n_candidates": 1,
-      "best_score": 0.9637,
+      "best_score": 0.9514,
       "minted_new": false
     },
     {
@@ -46,7 +46,7 @@
       "t_end": 118.0,
       "predicted_global_id": 0,
       "n_candidates": 1,
-      "best_score": 0.9655,
+      "best_score": 0.9699,
       "minted_new": false
     },
     {
@@ -66,7 +66,7 @@
       "t_end": 118.0,
       "predicted_global_id": 1,
       "n_candidates": 1,
-      "best_score": 0.9703,
+      "best_score": 0.9535,
       "minted_new": false
     },
     {
@@ -76,7 +76,7 @@
       "t_end": 45.0,
       "predicted_global_id": 1,
       "n_candidates": 1,
-      "best_score": 0.9666,
+      "best_score": 0.95,
       "minted_new": false
     },
     {
@@ -86,7 +86,7 @@
       "t_end": 75.0,
       "predicted_global_id": 1,
       "n_candidates": 1,
-      "best_score": 0.9735,
+      "best_score": 0.9667,
       "minted_new": false
     },
     {
@@ -106,7 +106,7 @@
       "t_end": 118.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.6643,
+      "best_score": 0.5524,
       "minted_new": false
     },
     {
@@ -116,7 +116,7 @@
       "t_end": 81.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.9176,
+      "best_score": 0.8872,
       "minted_new": false
     },
     {
@@ -126,7 +126,7 @@
       "t_end": 118.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.9355,
+      "best_score": 0.9188,
       "minted_new": false
     },
     {
@@ -136,7 +136,7 @@
       "t_end": 46.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.9418,
+      "best_score": 0.9295,
       "minted_new": false
     },
     {
@@ -146,7 +146,7 @@
       "t_end": 118.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.8476,
+      "best_score": 0.7928,
       "minted_new": false
     },
     {
@@ -156,7 +156,7 @@
       "t_end": 118.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.8703,
+      "best_score": 0.8408,
       "minted_new": false
     },
     {
@@ -166,7 +166,7 @@
       "t_end": 87.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.8933,
+      "best_score": 0.8624,
       "minted_new": false
     },
     {
@@ -176,7 +176,7 @@
       "t_end": 118.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.9155,
+      "best_score": 0.8891,
       "minted_new": false
     },
     {
@@ -186,7 +186,7 @@
       "t_end": 95.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.7531,
+      "best_score": 0.6893,
       "minted_new": false
     },
     {
@@ -206,7 +206,7 @@
       "t_end": 118.0,
       "predicted_global_id": 3,
       "n_candidates": 1,
-      "best_score": 0.7473,
+      "best_score": 0.6471,
       "minted_new": false
     },
     {
@@ -216,7 +216,7 @@
       "t_end": 78.0,
       "predicted_global_id": 3,
       "n_candidates": 1,
-      "best_score": 0.9012,
+      "best_score": 0.8441,
       "minted_new": false
     },
     {
@@ -226,7 +226,7 @@
       "t_end": 118.0,
       "predicted_global_id": 3,
       "n_candidates": 1,
-      "best_score": 0.9493,
+      "best_score": 0.9149,
       "minted_new": false
     },
     {
@@ -236,7 +236,7 @@
       "t_end": 87.0,
       "predicted_global_id": 3,
       "n_candidates": 1,
-      "best_score": 0.9527,
+      "best_score": 0.9001,
       "minted_new": false
     },
     {
@@ -256,7 +256,7 @@
       "t_end": 118.0,
       "predicted_global_id": 3,
       "n_candidates": 2,
-      "best_score": 0.8553,
+      "best_score": 0.8075,
       "minted_new": false
     },
     {
@@ -266,7 +266,7 @@
       "t_end": 118.0,
       "predicted_global_id": 3,
       "n_candidates": 3,
-      "best_score": 0.8802,
+      "best_score": 0.8565,
       "minted_new": false
     },
     {
@@ -276,7 +276,7 @@
       "t_end": 118.0,
       "predicted_global_id": 3,
       "n_candidates": 3,
-      "best_score": 0.9099,
+      "best_score": 0.8648,
       "minted_new": false
     },
     {
@@ -286,7 +286,7 @@
       "t_end": 95.0,
       "predicted_global_id": 3,
       "n_candidates": 3,
-      "best_score": 0.9078,
+      "best_score": 0.8692,
       "minted_new": false
     },
     {
@@ -296,7 +296,7 @@
       "t_end": 118.0,
       "predicted_global_id": 1,
       "n_candidates": 3,
-      "best_score": 0.9798,
+      "best_score": 0.9664,
       "minted_new": false
     },
     {
@@ -306,7 +306,7 @@
       "t_end": 99.0,
       "predicted_global_id": 1,
       "n_candidates": 1,
-      "best_score": 0.7847,
+      "best_score": 0.7343,
       "minted_new": false
     },
     {
@@ -316,7 +316,7 @@
       "t_end": 118.0,
       "predicted_global_id": 1,
       "n_candidates": 1,
-      "best_score": 0.7371,
+      "best_score": 0.6699,
       "minted_new": false
     },
     {
@@ -326,7 +326,7 @@
       "t_end": 117.0,
       "predicted_global_id": 1,
       "n_candidates": 1,
-      "best_score": 0.8357,
+      "best_score": 0.7213,
       "minted_new": false
     },
     {
@@ -346,7 +346,7 @@
       "t_end": 113.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.8541,
+      "best_score": 0.7891,
       "minted_new": false
     },
     {
@@ -356,7 +356,7 @@
       "t_end": 118.0,
       "predicted_global_id": 3,
       "n_candidates": 3,
-      "best_score": 0.9326,
+      "best_score": 0.8973,
       "minted_new": false
     },
     {
@@ -366,7 +366,7 @@
       "t_end": 118.0,
       "predicted_global_id": 2,
       "n_candidates": 1,
-      "best_score": 0.8298,
+      "best_score": 0.7429,
       "minted_new": false
     },
     {
@@ -376,7 +376,7 @@
       "t_end": 118.0,
       "predicted_global_id": 5,
       "n_candidates": 1,
-      "best_score": 0.9306,
+      "best_score": 0.8439,
       "minted_new": false
     },
     {
@@ -386,7 +386,7 @@
       "t_end": 118.0,
       "predicted_global_id": 5,
       "n_candidates": 1,
-      "best_score": 0.738,
+      "best_score": 0.6821,
       "minted_new": false
     }
   ]

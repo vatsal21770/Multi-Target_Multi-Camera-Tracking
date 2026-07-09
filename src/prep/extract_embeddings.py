@@ -1,10 +1,12 @@
-"""Crop tracklet bboxes from extracted frames, embed with OSNet, mean-pool per tracklet.
+"""Crop tracklet bboxes from extracted frames, embed with OSNet, pool per tracklet.
 
 Reads tracklets/tracklets_raw.json (has "frames": [{"frame","bbox"}, ...]),
-crops each bbox from data/frames/c{cam}/{frame:06d}.jpg, runs OSNet (osnet_x1_0,
-Market1501-pretrained) over all crops, mean-pools the raw per-crop features per
-tracklet, L2-normalizes once, and writes tracklets/tracklets.json with the same
-fields minus "frames" plus a 512-d "embedding".
+crops each bbox (optionally padded, --pad) from data/frames/c{cam}/{frame:06d}.jpg,
+runs OSNet (osnet_x1_0, Market1501-pretrained) over all crops, pools the raw
+per-crop features per tracklet (--pool mean|median, default median -- more
+robust to the occasional bad crop than mean), L2-normalizes once, and writes
+tracklets/tracklets.json with the same fields minus "frames" plus a 512-d
+"embedding".
 
 Device/precision always come from src/utils/device.py so this runs unchanged on
 CPU, a desktop GPU, or a Jetson.
@@ -67,9 +69,13 @@ def load_frame_cached(cache, frames_dir, camera_id, frame):
     return cache[key]
 
 
-def crop_bbox(img, bbox):
+def crop_bbox(img, bbox, pad=0.0):
     h, w = img.shape[:2]
     x0, y0, x1, y1 = bbox
+    if pad:
+        bw, bh = x1 - x0, y1 - y0
+        x0, x1 = x0 - bw * pad, x1 + bw * pad
+        y0, y1 = y0 - bh * pad, y1 + bh * pad
     x0, y0 = max(int(round(x0)), 0), max(int(round(y0)), 0)
     x1, y1 = min(int(round(x1)), w), min(int(round(y1)), h)
     if x1 <= x0 or y1 <= y0:
@@ -85,6 +91,11 @@ def main():
     ap.add_argument("--out", default="tracklets/tracklets.json")
     ap.add_argument("--weights", default="weights/osnet_x1_0_market1501.pth")
     ap.add_argument("--batch-size", type=int, default=32)
+    ap.add_argument("--pool", choices=["mean", "median"], default="median",
+                     help="pool per-frame crop embeddings into one tracklet embedding")
+    ap.add_argument("--pad", type=float, default=0.12,
+                     help="pad each bbox by this fraction of its own width/height on all "
+                          "sides before cropping, then clip to the frame; 0 disables padding")
     ap.add_argument("--benchmark", action="store_true",
                      help="time ms/crop, crops/sec, and peak GPU memory")
     args = ap.parse_args()
@@ -93,7 +104,7 @@ def main():
     dtype = default_dtype(device)
     weights_path = ensure_weights(args.weights)
     model, preprocess = build_extractor(weights_path, device, dtype)
-    print(f"loaded osnet_x1_0 (Market1501) on {device} ({dtype})")
+    print(f"loaded osnet_x1_0 (Market1501) on {device} ({dtype}), pool={args.pool}, pad={args.pad}")
 
     with open(args.tracklets) as f:
         tracklets = json.load(f)
@@ -104,7 +115,7 @@ def main():
     for t_idx, tr in enumerate(tracklets):
         for entry in tr["frames"]:
             img = load_frame_cached(frame_cache, args.frames_dir, tr["camera_id"], entry["frame"])
-            crop = crop_bbox(img, entry["bbox"])
+            crop = crop_bbox(img, entry["bbox"], pad=args.pad)
             if crop is None:
                 n_dropped += 1
                 continue
@@ -147,12 +158,13 @@ def main():
         if not embs:
             n_empty += 1
             continue
-        mean_emb = np.mean(np.stack(embs, axis=0), axis=0)
-        norm = np.linalg.norm(mean_emb)
+        stacked = np.stack(embs, axis=0)
+        pooled = np.median(stacked, axis=0) if args.pool == "median" else np.mean(stacked, axis=0)
+        norm = np.linalg.norm(pooled)
         if norm > 1e-9:
-            mean_emb = mean_emb / norm
+            pooled = pooled / norm
         out_tr = {k: v for k, v in tr.items() if k != "frames"}
-        out_tr["embedding"] = mean_emb.astype(np.float32).tolist()
+        out_tr["embedding"] = pooled.astype(np.float32).tolist()
         out_tracklets.append(out_tr)
     if n_empty:
         print(f"[warn] {n_empty} tracklets had zero valid crops and were dropped")
