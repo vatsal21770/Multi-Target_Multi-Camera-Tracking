@@ -122,6 +122,7 @@ def main():
         "cameras": cameras,
         "k_std": args.k,
         "min_half_width_s": args.min_half_width,
+        "max_gap": args.max_gap,
         "pairs": pairs_out,
     }
     out_path = pathlib.Path(args.out)
