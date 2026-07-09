@@ -8,10 +8,23 @@ scipy>=1.11
 torch>=2.0
 torchvision>=0.15
 # torchreid (deep-person-reid) is NOT on PyPI at v1.4 — install from source:
-#   pip install "cython<3" numpy
+#   pip install "cython<3" tensorboard numpy
 #   pip install git+https://github.com/KaiyangZhou/deep-person-reid.git
 # (fallback: clone the repo outside this project and `pip install -e .`)
-gdown>=5.0            # used by torchreid to fetch pretrained OSNet weights
+# Verified 2026-07-09 on WSL/CPU (torchreid 1.4.0 installed via the command above):
+#   - cython<3 is required or torchreid's setup.py falls back to a slow pure-python
+#     build path with a warning (rank.py Cython eval unavailable); pinned <3 because
+#     torchreid 1.4.0's Cython source is not compatible with Cython 3.x.
+#   - tensorboard is a build-time import of torchreid/engine/engine.py
+#     (torch.utils.tensorboard.SummaryWriter) and is NOT declared in torchreid's own
+#     setup.py deps, so `pip install` fails at the egg_info step with
+#     "ModuleNotFoundError: No module named 'tensorboard'" unless installed first.
+cython<3               # pinned: required by torchreid 1.4.0's Cython build (see above)
+tensorboard             # build-time dep of torchreid/engine/engine.py, not declared upstream
+gdown>=5.0             # used by extract_embeddings.py to fetch the Market1501-pretrained
+                        # osnet_x1_0 checkpoint (Google Drive id 1vduhq5DpN2q1g4fYEZfPI17MJeh9qyrA,
+                        # from the deep-person-reid MODEL_ZOO) into weights/, on first run
+torchreid @ git+https://github.com/KaiyangZhou/deep-person-reid.git   # installed 2026-07-09, v1.4.0
 
 # eval + plots
 motmetrics>=1.4
