@@ -1,0 +1,22 @@
+# Python env
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+ 
+# Claude Code helper files — keep local, never publish
+CLAUDE.md
+CLAUDE_CODE_PLAYBOOK.md
+.claude/
+ 
+# EPFL dataset (copyrighted + large) — never commit
+# data/
+ 
+# Model weights / exports
+# *.pth
+# *.pt
+# *.onnx
+# *.engine
+ 
+# OS
+.DS_Store

@@ -1,0 +1,21 @@
+# make_tracklets / extract_frames  -> mostly stdlib + these
+numpy>=1.24
+opencv-python>=4.8
+Pillow>=10.0
+scipy>=1.11
+
+# ReID embeddings
+torch>=2.0
+torchvision>=0.15
+# torchreid (deep-person-reid) is NOT on PyPI at v1.4 — install from source:
+#   pip install "cython<3" numpy
+#   pip install git+https://github.com/KaiyangZhou/deep-person-reid.git
+# (fallback: clone the repo outside this project and `pip install -e .`)
+gdown>=5.0            # used by torchreid to fetch pretrained OSNet weights
+
+# eval + plots
+motmetrics>=1.4
+matplotlib>=3.7
+
+# optional: object-detection flex (own boxes instead of GT projection)
+# ultralytics>=8.3
