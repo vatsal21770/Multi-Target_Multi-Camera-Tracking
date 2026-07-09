@@ -31,5 +31,12 @@ torchreid @ git+https://github.com/KaiyangZhou/deep-person-reid.git   # installe
 motmetrics>=1.4
 matplotlib>=3.7
 
+# tests
+pytest>=8.0             # installed 2026-07-09, v9.1.1. On this machine, ROS's setup.bash puts
+                         # ROS's site-packages on PYTHONPATH, so pytest auto-loads a broken
+                         # "launch_testing" pytest11 entrypoint at collection time. Unrelated to
+                         # this project -- run with: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest
+                         # (see pytest.ini for details).
+
 # optional: object-detection flex (own boxes instead of GT projection)
 # ultralytics>=8.3
