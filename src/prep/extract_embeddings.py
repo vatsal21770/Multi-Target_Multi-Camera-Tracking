@@ -98,10 +98,16 @@ def main():
                           "sides before cropping, then clip to the frame; 0 disables padding")
     ap.add_argument("--benchmark", action="store_true",
                      help="time ms/crop, crops/sec, and peak GPU memory")
+    ap.add_argument("--dtype", choices=["auto", "fp32", "fp16"], default="auto",
+                     help="override device.py's default_dtype (auto); for benchmarking a "
+                          "specific precision explicitly, e.g. fp32 vs fp16 on the same GPU")
     args = ap.parse_args()
 
     device = get_device()
-    dtype = default_dtype(device)
+    if args.dtype == "auto":
+        dtype = default_dtype(device)
+    else:
+        dtype = torch.float16 if args.dtype == "fp16" else torch.float32
     weights_path = ensure_weights(args.weights)
     model, preprocess = build_extractor(weights_path, device, dtype)
     print(f"loaded osnet_x1_0 (Market1501) on {device} ({dtype}), pool={args.pool}, pad={args.pad}")
@@ -178,16 +184,25 @@ def main():
     if args.benchmark:
         ms_per_crop = (total_time / total_crops) * 1000 if total_crops else float("nan")
         crops_per_sec = total_crops / total_time if total_time > 0 else float("nan")
+        peak_mem_mb = (torch.cuda.max_memory_allocated(device) / (1024 ** 2)
+                        if device.type == "cuda" else None)
+        report = device_report()
         print("\n--- benchmark ---")
-        print(json.dumps(device_report(), indent=2))
+        print(json.dumps(report, indent=2))
         print(f"crops timed: {total_crops} (after {warmup_batches} warm-up batches)")
         print(f"ms/crop: {ms_per_crop:.3f}")
         print(f"crops/sec: {crops_per_sec:.1f}")
-        if device.type == "cuda":
-            peak_mem_mb = torch.cuda.max_memory_allocated(device) / (1024 ** 2)
-            print(f"peak GPU mem: {peak_mem_mb:.1f} MB")
-        else:
-            print("peak GPU mem: n/a (cpu)")
+        print(f"peak GPU mem: {peak_mem_mb:.1f} MB" if peak_mem_mb is not None else "peak GPU mem: n/a (cpu)")
+        # machine-parseable summary line for scripts/benchmark.sh
+        print("BENCHMARK_JSON:" + json.dumps({
+            "device": device.type,
+            "gpu_name": report.get("gpu_name"),
+            "jetson": report["jetson"],
+            "precision": "fp16" if dtype == torch.float16 else "fp32",
+            "ms_per_crop": ms_per_crop,
+            "crops_per_sec": crops_per_sec,
+            "peak_gpu_mem_mb": peak_mem_mb,
+        }))
 
 
 if __name__ == "__main__":

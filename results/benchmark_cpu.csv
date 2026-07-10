@@ -1,0 +1,2 @@
+device,precision,ms_per_crop,crops_per_sec,peak_gpu_mem_mb
+cpu,fp32,155.558,6.43,
