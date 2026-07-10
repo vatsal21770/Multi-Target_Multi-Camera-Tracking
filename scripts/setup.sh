@@ -8,6 +8,16 @@
 # skip-if-already-present or retry-if-still-missing. The only thing that
 # hard-fails the script is being unable to create the venv at all; every
 # other gap is reported at the end and left for a re-run.
+#
+# The venv is ALWAYS self-contained (plain `python3 -m venv .venv`, no
+# --system-site-packages), on every platform including Jetson. An earlier
+# version of this script used --system-site-packages on Jetson to expose
+# JetPack's system torch/opencv -- but that also exposes the SYSTEM's
+# pyOpenSSL/cryptography, which on JetPack images is routinely a mismatched
+# pair (system OpenSSL vs. what the venv's pip/urllib3 expect), and it
+# breaks pip's own HTTPS calls inside the venv. A self-contained venv fed by
+# local wheels (see $JETSON_WHEELS below) avoids that class of breakage
+# entirely, at the cost of requiring those wheels to be provided up front.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,6 +35,8 @@ elif [ -f /etc/nv_tegra_release ]; then
 fi
 echo "platform: $([ "$IS_JETSON" = true ] && echo Jetson || echo generic)"
 
+JETSON_WHEELS="${JETSON_WHEELS:-./jetson_wheels/}"
+
 # --- status tracking (parallel arrays: name | required | state | note) ---
 STATUS_NAMES=()
 STATUS_REQUIRED=()
@@ -39,18 +51,12 @@ record () {
 }
 
 # --- 1. venv (hard prerequisite -- only thing allowed to abort the script) ---
+# Always plain, self-contained -- see the rationale comment at the top of this file.
 VENV_OK=true
 if [ ! -d ".venv" ]; then
-    if [ "$IS_JETSON" = true ]; then
-        echo "-- creating .venv --system-site-packages (Jetson: so it can see JetPack's system torch/opencv)"
-        if ! python3 -m venv --system-site-packages .venv; then
-            VENV_OK=false
-        fi
-    else
-        echo "-- creating .venv"
-        if ! python3 -m venv .venv; then
-            VENV_OK=false
-        fi
+    echo "-- creating .venv (self-contained, no --system-site-packages)"
+    if ! python3 -m venv .venv; then
+        VENV_OK=false
     fi
 else
     echo "-- .venv already exists, skipping creation"
@@ -73,16 +79,19 @@ PY="$VIRTUAL_ENV/bin/python"
 PIP="$VIRTUAL_ENV/bin/pip"
 
 if [ "$IS_JETSON" = true ]; then
-    cat <<'EOF'
+    cat <<EOF
 
-NOTE (Jetson): torch, torchvision, and opencv must come from NVIDIA JetPack/L4T
-wheels or the NGC container -- plain `pip install torch` does NOT give you a
-CUDA-enabled build here, and torch.cuda.is_available() would silently be
-False. This script NEVER pip-installs torch/torchvision on Jetson: it uses
---system-site-packages so JetPack's system Python packages are visible in
-.venv, and otherwise installs local wheels from $JETSON_WHEELS (default
-./jetson_wheels/) if you've placed any there. See CLAUDE.md's "Device &
-platform compatibility" section.
+NOTE (Jetson): torch and torchvision are NEVER pip-installed from PyPI here --
+generic PyPI wheels aren't built for Jetson's ARM64+CUDA target, and
+torch.cuda.is_available() would silently be False even if the install
+"succeeds". This venv is self-contained (no --system-site-packages, see the
+comment at the top of this script for why), so those two packages come ONLY
+from local wheel files you provide in \$JETSON_WHEELS (default
+./jetson_wheels/, currently: $JETSON_WHEELS) -- typically obtained from
+NVIDIA's JetPack/L4T wheel index or built in the NGC container and copied
+over. If no matching wheel is found there, torch/torchvision are reported
+FAILED below, not silently skipped. See CLAUDE.md's "Device & platform
+compatibility" section.
 
 EOF
 fi
@@ -106,9 +115,33 @@ imported_version () {
     "$PY" -c "import $1; print(getattr($1, '__version__', '?'))" 2>/dev/null || echo "?"
 }
 
-# Generic package: skip if already importable; else pip install pinned, falling
-# back to unpinned on failure; never aborts, always records a status.
-install_generic () {
+# Wheel filenames follow PEP 427: the distribution name has "-" normalized to
+# "_" (e.g. opencv-python -> opencv_python-4.8.0-...whl). Case-insensitive
+# match since older wheels sometimes keep the original casing (Pillow-...).
+#
+# CAVEAT (found in testing): wheel installs use --no-deps, so a package's own
+# transitive dependencies are NOT pulled in unless THEY also have a matching
+# wheel in $JETSON_WHEELS (or already importable another way). A package
+# "installed" this way with an unmet dependency will still fail its own
+# import check (`already_importable`), which is at least honest -- it won't
+# be misreported as PRESENT -- but it WILL be re-attempted (and re-"succeed"
+# at the pip step, then fail to import) on every re-run rather than settling
+# into a working PRESENT state. Whoever populates $JETSON_WHEELS for a fully
+# offline install needs to include the full transitive dependency set, not
+# just the top-level packages.
+find_wheel () {
+    local pipname="$1"
+    local prefix="${pipname//-/_}"
+    find "$JETSON_WHEELS" -maxdepth 1 -iname "${prefix}*.whl" 2>/dev/null | sort | head -1
+}
+
+# Generic package, applied per dependency in this order:
+#   (a) already importable in the venv -> PRESENT, skip
+#   (b) a matching wheel in $JETSON_WHEELS -> `pip install --no-deps <wheel>`
+#       (local, no network, no SSL path -- see top-of-file rationale)
+#   (c) else pip install from PyPI/index, pinned then unpinned on failure
+# Never aborts; always records a status.
+install_package () {
     local pipname="$1" specline="$2"
     local impname; impname="$(import_name_for "$pipname")"
 
@@ -117,17 +150,35 @@ install_generic () {
         return
     fi
 
-    echo "-- installing $specline"
+    local wheel; wheel="$(find_wheel "$pipname")"
+    if [ -n "$wheel" ]; then
+        echo "-- installing $pipname from local wheel: $wheel"
+        if "$PIP" install --no-deps "$wheel" >/dev/null 2>&1 && already_importable "$impname"; then
+            record "$pipname" "$specline" "INSTALLED(wheel)" "$wheel"
+            return
+        fi
+        # --no-deps can leave a package that "installed" but doesn't actually
+        # import (missing transitive deps, see caveat above). Don't leave that
+        # half-installed remnant sitting in site-packages -- it can silently
+        # break unrelated later steps that happen to import it (this exact
+        # thing was observed: an incomplete gdown broke torchreid's own
+        # setup.py, which imports gdown internally). Roll back and fall
+        # through to a real pip install instead.
+        echo "   wheel install for $wheel did not result in an importable package -- rolling back, falling back to pip index"
+        "$PIP" uninstall -y "$pipname" >/dev/null 2>&1 || true
+    fi
+
+    echo "-- installing $specline (pip index)"
     local log; log="$(mktemp)"
     if "$PIP" install "$specline" >"$log" 2>&1; then
-        record "$pipname" "$specline" "INSTALLED" "pinned"
+        record "$pipname" "$specline" "INSTALLED(pip)" "pinned"
         rm -f "$log"
         return
     fi
 
     echo "   pinned install of '$specline' failed, retrying unpinned '$pipname'"
     if "$PIP" install "$pipname" >"$log" 2>&1; then
-        record "$pipname" "$specline" "INSTALLED" "unpinned (pinned attempt failed)"
+        record "$pipname" "$specline" "INSTALLED(pip)" "unpinned (pinned attempt failed)"
         rm -f "$log"
         return
     fi
@@ -138,11 +189,12 @@ install_generic () {
     rm -f "$log"
 }
 
-# torch / torchvision: NEVER pip-install from PyPI. Already importable (incl.
-# via --system-site-packages on Jetson) -> PRESENT. On Jetson without that,
-# install a local wheel from $JETSON_WHEELS if one's been placed there, else
-# SKIPPED (must be provided via JetPack, not this script). On non-Jetson,
-# pip-install normally (generic PyPI wheels are fine there).
+# torch / torchvision: same (a)/(b) as install_package, but step (c) differs --
+# on Jetson there IS no valid (c): a PyPI/index install would silently give a
+# non-CUDA, wrong-arch build, which is worse than failing loudly. So on Jetson,
+# no wheel found -> FAILED (not SKIPPED -- this is a real, actionable gap, not
+# something to quietly ignore). On non-Jetson, PyPI wheels are fine, so (c)
+# proceeds normally.
 handle_torch_family () {
     local pipname="$1" specline="$2"
 
@@ -151,32 +203,39 @@ handle_torch_family () {
         return
     fi
 
-    if [ "$IS_JETSON" = true ]; then
-        local wheel_dir="${JETSON_WHEELS:-./jetson_wheels/}"
-        local wheel
-        wheel="$(ls "$wheel_dir"/"${pipname}"*.whl 2>/dev/null | head -1)"
-        if [ -n "$wheel" ]; then
-            echo "-- installing $pipname from local Jetson wheel: $wheel"
-            if "$PIP" install "$wheel" >/dev/null 2>&1; then
-                record "$pipname" "$specline" "INSTALLED" "from local wheel $wheel"
-            else
-                record "$pipname" "$specline" "FAILED" "local wheel install failed: $wheel"
-            fi
-        else
-            record "$pipname" "$specline" "SKIPPED" \
-                "Jetson: not importable and no wheel in $wheel_dir -- install via JetPack, never pip"
+    local wheel; wheel="$(find_wheel "$pipname")"
+    if [ -n "$wheel" ]; then
+        echo "-- installing $pipname from local wheel: $wheel"
+        if "$PIP" install --no-deps "$wheel" >/dev/null 2>&1 && already_importable "$pipname"; then
+            record "$pipname" "$specline" "INSTALLED(wheel)" "$wheel"
+            return
         fi
+        echo "   wheel install for $wheel did not result in an importable package -- rolling back"
+        "$PIP" uninstall -y "$pipname" >/dev/null 2>&1 || true
+        if [ "$IS_JETSON" = true ]; then
+            # Unlike generic packages, don't fall through to a PyPI/index install here --
+            # that would silently give a non-CUDA, wrong-arch build (see comment above).
+            record "$pipname" "$specline" "FAILED" \
+                "wheel $wheel installed but not importable (missing deps?) -- Jetson never falls back to pip for torch/torchvision"
+            return
+        fi
+        echo "   falling back to pip index (non-Jetson)"
+    fi
+
+    if [ "$IS_JETSON" = true ]; then
+        record "$pipname" "$specline" "FAILED" \
+            "Jetson: no wheel found -- provide torch/torchvision wheel in $JETSON_WHEELS"
         return
     fi
 
-    echo "-- installing $specline"
+    echo "-- installing $specline (pip index)"
     local log; log="$(mktemp)"
     if "$PIP" install "$specline" >"$log" 2>&1; then
-        record "$pipname" "$specline" "INSTALLED" "pinned"
+        record "$pipname" "$specline" "INSTALLED(pip)" "pinned"
     else
         echo "   pinned install of '$specline' failed, retrying unpinned '$pipname'"
         if "$PIP" install "$pipname" >"$log" 2>&1; then
-            record "$pipname" "$specline" "INSTALLED" "unpinned (pinned attempt failed)"
+            record "$pipname" "$specline" "INSTALLED(pip)" "unpinned (pinned attempt failed)"
         else
             local reason; reason="$(grep -m1 -E "ERROR|error:" "$log" | head -c 120)"
             [ -z "$reason" ] && reason="pip install failed (see $log)"
@@ -186,15 +245,29 @@ handle_torch_family () {
     rm -f "$log"
 }
 
+# --- what's in the local wheel cache, before we start installing ---
+echo ""
+echo "=== local wheel cache: $JETSON_WHEELS ==="
+if [ -d "$JETSON_WHEELS" ]; then
+    WHEEL_LIST="$(find "$JETSON_WHEELS" -maxdepth 1 -iname '*.whl' 2>/dev/null | sort)"
+    if [ -n "$WHEEL_LIST" ]; then
+        while IFS= read -r w; do echo "  found: $(basename "$w")"; done <<< "$WHEEL_LIST"
+    else
+        echo "  (no .whl files found)"
+    fi
+else
+    echo "  (directory does not exist)"
+fi
+
 # --- 2. dependencies, one at a time (package list mirrors requirements.txt) ---
 echo ""
 echo "=== installing dependencies (one at a time, resilient) ==="
 
-install_generic "numpy" "numpy>=1.24"
-install_generic "opencv-python" "opencv-python>=4.8"   # SKIPPED entirely if `import cv2`
+install_package "numpy" "numpy>=1.24"
+install_package "opencv-python" "opencv-python>=4.8"   # SKIPPED entirely if `import cv2`
                                                          # already works (e.g. JetPack-provided)
-install_generic "Pillow" "Pillow>=10.0"
-install_generic "scipy" "scipy>=1.11"
+install_package "Pillow" "Pillow>=10.0"
+install_package "scipy" "scipy>=1.11"
 
 handle_torch_family "torch" "torch>=2.0"
 handle_torch_family "torchvision" "torchvision>=0.15"
@@ -203,33 +276,51 @@ handle_torch_family "torchvision" "torchvision>=0.15"
 # its setup.py imports the torchreid package itself, which needs numpy/scipy
 # already importable, and separately needs tensorboard for a build-time import
 # in torchreid/engine/engine.py that upstream doesn't declare as a dependency.
-install_generic "cython" "cython<3"
-install_generic "tensorboard" "tensorboard"
-install_generic "gdown" "gdown>=5.0"
+install_package "cython" "cython<3"
+install_package "tensorboard" "tensorboard"
+install_package "gdown" "gdown>=5.0"
 
-install_generic "motmetrics" "motmetrics>=1.4"
-install_generic "matplotlib" "matplotlib>=3.7"
-install_generic "pytest" "pytest>=8.0"
+install_package "motmetrics" "motmetrics>=1.4"
+install_package "matplotlib" "matplotlib>=3.7"
+install_package "pytest" "pytest>=8.0"
 
-# torchreid: installed LAST, only once numpy is importable, with
-# --no-build-isolation so its setup.py builds against this venv (which now has
-# numpy/scipy/cython/tensorboard) instead of an empty isolated PEP517 build env.
-echo "-- torchreid (from source, after numpy/cython/tensorboard)"
+# torchreid: installed LAST, only once numpy is importable. Same wheel-first
+# check as everything else; if no wheel and no numpy yet, SKIPPED (nothing to
+# build against); otherwise pip from source with --no-build-isolation so its
+# setup.py builds against this venv (which now has numpy/scipy/cython/
+# tensorboard) instead of an empty isolated PEP517 build env.
+echo "-- torchreid (from source or wheel, after numpy/cython/tensorboard)"
 if already_importable "torchreid"; then
     record "torchreid" "git+deep-person-reid" "PRESENT" "already importable (v$(imported_version torchreid))"
-elif ! already_importable "numpy"; then
-    record "torchreid" "git+deep-person-reid" "SKIPPED" "numpy not importable, cannot build torchreid"
 else
-    log="$(mktemp)"
-    if "$PIP" install --no-build-isolation \
-        "git+https://github.com/KaiyangZhou/deep-person-reid.git" >"$log" 2>&1; then
-        record "torchreid" "git+deep-person-reid" "INSTALLED" "from source, --no-build-isolation"
-    else
-        reason="$(grep -m1 -E "ERROR|error:" "$log" | head -c 120)"
-        [ -z "$reason" ] && reason="pip install failed (see $log)"
-        record "torchreid" "git+deep-person-reid" "FAILED" "$reason"
+    TORCHREID_FROM_WHEEL=false
+    wheel="$(find_wheel "torchreid")"
+    if [ -n "$wheel" ]; then
+        echo "-- installing torchreid from local wheel: $wheel"
+        if "$PIP" install --no-deps "$wheel" >/dev/null 2>&1 && already_importable "torchreid"; then
+            record "torchreid" "git+deep-person-reid" "INSTALLED(wheel)" "$wheel"
+            TORCHREID_FROM_WHEEL=true
+        else
+            echo "   wheel install for $wheel did not result in an importable torchreid -- rolling back, falling back to source build"
+            "$PIP" uninstall -y torchreid >/dev/null 2>&1 || true
+        fi
     fi
-    rm -f "$log"
+    if [ "$TORCHREID_FROM_WHEEL" = true ]; then
+        : # already recorded above
+    elif ! already_importable "numpy"; then
+        record "torchreid" "git+deep-person-reid" "SKIPPED" "numpy not importable, cannot build torchreid"
+    else
+        log="$(mktemp)"
+        if "$PIP" install --no-build-isolation \
+            "git+https://github.com/KaiyangZhou/deep-person-reid.git" >"$log" 2>&1; then
+            record "torchreid" "git+deep-person-reid" "INSTALLED(pip)" "from source, --no-build-isolation"
+        else
+            reason="$(grep -m1 -E "ERROR|error:" "$log" | head -c 120)"
+            [ -z "$reason" ] && reason="pip install failed (see $log)"
+            record "torchreid" "git+deep-person-reid" "FAILED" "$reason"
+        fi
+        rm -f "$log"
+    fi
 fi
 
 # --- 3. dataset (see DATA.md) -- non-fatal per file ---
@@ -278,14 +369,14 @@ fi
 # --- 5. report ---
 echo ""
 echo "=== dependency report ==="
-printf "%-14s %-24s %-10s %s\n" "package" "required" "status" "note"
-printf "%-14s %-24s %-10s %s\n" "-------" "--------" "------" "----"
+printf "%-14s %-24s %-14s %s\n" "package" "required" "status" "note"
+printf "%-14s %-24s %-14s %s\n" "-------" "--------" "------" "----"
 n_ok=0
 n_missing=0
 for i in "${!STATUS_NAMES[@]}"; do
-    printf "%-14s %-24s %-10s %s\n" "${STATUS_NAMES[$i]}" "${STATUS_REQUIRED[$i]}" "${STATUS_STATES[$i]}" "${STATUS_NOTES[$i]}"
+    printf "%-14s %-24s %-14s %s\n" "${STATUS_NAMES[$i]}" "${STATUS_REQUIRED[$i]}" "${STATUS_STATES[$i]}" "${STATUS_NOTES[$i]}"
     case "${STATUS_STATES[$i]}" in
-        INSTALLED|PRESENT) n_ok=$((n_ok + 1)) ;;
+        INSTALLED*|PRESENT) n_ok=$((n_ok + 1)) ;;
         *) n_missing=$((n_missing + 1)) ;;
     esac
 done
